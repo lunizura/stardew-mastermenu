@@ -1,0 +1,23 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller build files
+build/
+dist/
+*.spec
+
+# Backups
+MasterMenu_Backups/
+*.bak
+
+# Environment & Editor files
+.env
+.venv/
+env/
+venv/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
