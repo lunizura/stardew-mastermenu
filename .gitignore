@@ -19,5 +19,6 @@ env/
 venv/
 .vscode/
 .idea/
+.agents/
 Thumbs.db
 .DS_Store

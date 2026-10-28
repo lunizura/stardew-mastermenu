@@ -5,8 +5,10 @@ Handles safe loading, XML parsing, timestamped backups, dual-file synchronizatio
 """
 
 import os
+import re
 import shutil
 import datetime
+from collections import Counter
 import xml.etree.ElementTree as ET
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -117,6 +119,47 @@ class SaveManager:
                     })
         return results
 
+    def _parse_xml_file(self, file_path: str) -> Tuple[ET.ElementTree, ET.Element]:
+        """
+        Parses an XML file from disk. If the file contains duplicate attributes
+        (e.g., from prior corruption), sanitizes opening tags while preserving comments and recovers the ElementTree.
+        """
+        try:
+            tree = ET.parse(file_path)
+            return tree, tree.getroot()
+        except ET.ParseError:
+            with open(file_path, "rb") as f:
+                content = f.read()
+            tag_or_comment = re.compile(
+                rb'(<!--[\s\S]*?-->)|<([a-zA-Z_:][a-zA-Z0-9._:-]*)((?:\s+[a-zA-Z_:][a-zA-Z0-9._:-]*(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'))?)*)\s*(/?)>'
+            )
+            attr_pattern = re.compile(rb'([a-zA-Z_:][a-zA-Z0-9._:-]*)\s*=\s*("[^"]*"|\'[^\']*\')')
+
+            def repl(m):
+                if m.group(1):  # Comment, leave untouched
+                    return m.group(1)
+                tag_name = m.group(2)
+                raw_attrs = m.group(3) or b""
+                slash = m.group(4)
+                seen = set()
+                clean_attrs = []
+                has_duplicates = False
+                for am in attr_pattern.finditer(raw_attrs):
+                    aname = am.group(1)
+                    aval = am.group(2)
+                    if aname in seen:
+                        has_duplicates = True
+                    else:
+                        seen.add(aname)
+                        clean_attrs.append(aname + b'=' + aval)
+                if not has_duplicates:
+                    return m.group(0)
+                return b'<' + tag_name + (b' ' + b' '.join(clean_attrs) if clean_attrs else b'') + (b' /' if slash else b'') + b'>'
+
+            fixed_content = tag_or_comment.sub(repl, content)
+            root = ET.fromstring(fixed_content)
+            return ET.ElementTree(root), root
+
     def load_save(self, save_path: str) -> bool:
         """Loads and parses the specified save file and its companion SaveGameInfo."""
         try:
@@ -124,23 +167,71 @@ class SaveManager:
             self.current_save_dir = os.path.dirname(save_path)
             self.savegame_info_path = os.path.join(self.current_save_dir, "SaveGameInfo")
 
-            # Check if an Xbox WGS save is newer and sync it to local first!
-            wgs_list = self._find_xbox_wgs_files()
+            # Determine expected farmer name for save_path to avoid cross-character overwrite
+            local_farmer_name = ""
+            if os.path.exists(save_path):
+                try:
+                    with open(save_path, "r", encoding="utf-8", errors="ignore") as sf:
+                        chunk = sf.read(5000)
+                        m = re.search(r"<player><name>([^<]+)</name>", chunk)
+                        if m:
+                            local_farmer_name = m.group(1)
+                except Exception:
+                    pass
+            if not local_farmer_name and self.savegame_info_path and os.path.exists(self.savegame_info_path):
+                try:
+                    with open(self.savegame_info_path, "r", encoding="utf-8", errors="ignore") as sf:
+                        chunk = sf.read(5000)
+                        m = re.search(r"<name>([^<]+)</name>", chunk)
+                        if m:
+                            local_farmer_name = m.group(1)
+                except Exception:
+                    pass
+            if not local_farmer_name and self.current_save_dir:
+                folder_name = os.path.basename(self.current_save_dir)
+                local_farmer_name = folder_name.split("_")[0]
+
+            # Check if matching Xbox WGS save is newer and sync it to local first
+            wgs_list = self.xbox_wgs_targets if self.xbox_wgs_targets is not None else self._find_xbox_wgs_files()
             for wgs in wgs_list:
-                wgs_sp = wgs.get("save_path")
-                if wgs_sp and os.path.exists(wgs_sp):
-                    if not os.path.exists(save_path) or os.path.getmtime(wgs_sp) > os.path.getmtime(save_path):
-                        try:
-                            shutil.copy2(wgs_sp, save_path)
-                            wgs_ip = wgs.get("info_path")
-                            if wgs_ip and os.path.exists(wgs_ip) and self.savegame_info_path:
-                                shutil.copy2(wgs_ip, self.savegame_info_path)
-                        except Exception as sync_e:
-                            print(f"Warning: WGS pull failed: {sync_e}")
+                wgs_farmer = wgs.get("farmer_name", "")
+                if not wgs_farmer and wgs.get("save_path") and os.path.exists(wgs.get("save_path")):
+                    try:
+                        with open(wgs["save_path"], "r", encoding="utf-8", errors="ignore") as sf:
+                            m = re.search(r"<player><name>([^<]+)</name>", sf.read(5000))
+                            if m:
+                                wgs_farmer = m.group(1)
+                    except Exception:
+                        pass
+                is_match = False
+                if wgs_farmer and local_farmer_name:
+                    is_match = (wgs_farmer == local_farmer_name)
+                elif not wgs_farmer and not local_farmer_name and len(wgs_list) == 1:
+                    is_match = True
+
+                if is_match:
+                    wgs_sp = wgs.get("save_path")
+                    if wgs_sp and os.path.exists(wgs_sp):
+                        if not os.path.exists(save_path) or os.path.getmtime(wgs_sp) > os.path.getmtime(save_path):
+                            try:
+                                # Pre-validate BOTH WGS save and companion info before copying either
+                                self._parse_xml_file(wgs_sp)
+                                wgs_ip = wgs.get("info_path")
+                                if wgs_ip and os.path.exists(wgs_ip) and self.savegame_info_path:
+                                    self._parse_xml_file(wgs_ip)
+
+                                if os.path.exists(save_path):
+                                    self.create_safety_backup()
+
+                                os.makedirs(os.path.dirname(save_path), exist_ok=True)
+                                shutil.copy2(wgs_sp, save_path)
+                                if wgs_ip and os.path.exists(wgs_ip) and self.savegame_info_path:
+                                    shutil.copy2(wgs_ip, self.savegame_info_path)
+                            except Exception as sync_e:
+                                print(f"Warning: WGS pull failed: {sync_e}")
 
             # Parse XML tree
-            self.tree = ET.parse(save_path)
-            self.root = self.tree.getroot()
+            self.tree, self.root = self._parse_xml_file(save_path)
             self.player_node = self.root.find("player")
             return self.player_node is not None
         except Exception as e:
@@ -156,16 +247,167 @@ class SaveManager:
             backup_root = os.path.join(self.current_save_dir, "MasterMenu_Backups")
             os.makedirs(backup_root, exist_ok=True)
 
-            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             save_name = os.path.basename(self.current_save_path)
             backup_dest_main = os.path.join(backup_root, f"{save_name}_{timestamp}.bak")
-            shutil.copy2(self.current_save_path, backup_dest_main)
+            if os.path.exists(self.current_save_path):
+                shutil.copy2(self.current_save_path, backup_dest_main)
 
-            if os.path.exists(self.savegame_info_path):
+            if self.savegame_info_path and os.path.exists(self.savegame_info_path):
                 backup_dest_info = os.path.join(backup_root, f"SaveGameInfo_{timestamp}.bak")
                 shutil.copy2(self.savegame_info_path, backup_dest_info)
 
             return True, backup_dest_main
+        except Exception as e:
+            return False, str(e)
+
+    def _safe_write_file(self, target_path: str, data: bytes):
+        """Safely writes data to target_path using atomic replacement where supported."""
+        target_dir = os.path.dirname(target_path)
+        if target_dir:
+            os.makedirs(target_dir, exist_ok=True)
+        tmp_path = target_path + ".tmp"
+        try:
+            with open(tmp_path, "wb") as f:
+                f.write(data)
+            for attempt in range(3):
+                try:
+                    os.replace(tmp_path, target_path)
+                    return
+                except PermissionError:
+                    if attempt < 2:
+                        import time
+                        time.sleep(0.05)
+                    else:
+                        raise
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+            with open(target_path, "wb") as f:
+                f.write(data)
+
+    def _serialize_xml(self, root_elem: ET.Element) -> bytes:
+        """
+        Serializes an ElementTree root element to bytes conforming to Stardew Valley 1.6+ specifications.
+        Guarantees:
+        1. UTF-8 BOM declaration and XML declaration.
+        2. Exact and unique 'xmlns:xsi' and 'xmlns:xsd' namespaces on the root tag.
+        3. Zero duplicate attributes on root or child tags.
+        4. Valid opening and closing syntax for both normal and empty/self-closing elements.
+        5. Preserves any third-party/custom namespace attributes defined on root_elem.
+        """
+        ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
+        ET.register_namespace("xsd", "http://www.w3.org/2001/XMLSchema")
+
+        # Strip xmlns attributes from root_elem.attrib to prevent ET duplicate emission,
+        # while capturing any custom namespaces to preserve them in the serialized root tag.
+        custom_xmlns = {}
+        for k in list(root_elem.attrib.keys()):
+            if k == "xmlns" or k.startswith("xmlns:"):
+                val = root_elem.attrib.pop(k)
+                if k not in ("xmlns:xsi", "xmlns:xsd"):
+                    custom_xmlns[k.encode("utf-8")] = val.encode("utf-8")
+
+        raw_xml = ET.tostring(root_elem, encoding="utf-8")
+
+        # Normalize root opening tag (properly capturing optional self-closing slash)
+        match = re.match(
+            rb'^<([a-zA-Z_:][a-zA-Z0-9._:-]*)'
+            rb'((?:\s+[a-zA-Z_:][a-zA-Z0-9._:-]*(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'))?)*)'
+            rb'\s*(/?)>',
+            raw_xml
+        )
+        if not match:
+            raise ValueError("Invalid XML serialization output: opening root tag not found")
+
+        tag_name = match.group(1)
+        raw_attrs = match.group(2) or b""
+        closing_slash = match.group(3)
+        rest_of_xml = raw_xml[match.end():]
+
+        # Parse attributes while preserving order and strictly deduplicating
+        attr_pattern = re.compile(rb'([a-zA-Z_:][a-zA-Z0-9._:-]*)\s*=\s*("[^"]*"|\'[^\']*\')')
+        seen_attrs = set()
+        clean_attrs = []
+
+        for attr_m in attr_pattern.finditer(raw_attrs):
+            attr_name = attr_m.group(1)
+            attr_val = attr_m.group(2)
+            if attr_name == b"xmlns:xsi":
+                attr_val = b'"http://www.w3.org/2001/XMLSchema-instance"'
+            elif attr_name == b"xmlns:xsd":
+                attr_val = b'"http://www.w3.org/2001/XMLSchema"'
+            if attr_name not in seen_attrs:
+                seen_attrs.add(attr_name)
+                clean_attrs.append(attr_name + b"=" + attr_val)
+
+        # Re-inject any custom xmlns attributes from root_elem.attrib
+        for c_name, c_val in custom_xmlns.items():
+            if c_name not in seen_attrs:
+                seen_attrs.add(c_name)
+                clean_attrs.append(c_name + b'="' + c_val + b'"')
+
+        # Ensure mandatory Stardew Valley root namespaces
+        if b"xmlns:xsi" not in seen_attrs:
+            clean_attrs.append(b'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"')
+            seen_attrs.add(b"xmlns:xsi")
+        if b"xmlns:xsd" not in seen_attrs:
+            clean_attrs.append(b'xmlns:xsd="http://www.w3.org/2001/XMLSchema"')
+            seen_attrs.add(b"xmlns:xsd")
+
+        attr_bytes = b" " + b" ".join(clean_attrs) if clean_attrs else b""
+        slash_bytes = b" /" if closing_slash else b""
+        new_root_tag = b"<" + tag_name + attr_bytes + slash_bytes + b">"
+
+        xml_decl = b'<?xml version="1.0" encoding="utf-8"?>\n'
+        bom = b"\xef\xbb\xbf"
+        return bom + xml_decl + new_root_tag + rest_of_xml
+
+    def _validate_xml_bytes(self, xml_bytes: bytes) -> Tuple[bool, Optional[str]]:
+        """
+        Validates serialized XML in-memory.
+        Ensures valid XML syntax and guarantees zero duplicate attributes and presence of mandatory namespaces on the root tag.
+        Free of ReDoS catastrophic backtracking.
+        """
+        try:
+            # 1. Parse entire document with ElementTree
+            parsed_root = ET.fromstring(xml_bytes)
+            if parsed_root is None:
+                return False, "Parsed XML root is None"
+
+            # 2. Check root opening tag for duplicate attributes and mandatory namespaces
+            # Find the root tag in the document, skipping any comments in prolog
+            root_tag_bytes = parsed_root.tag.encode("utf-8")
+            tag_pattern = re.compile(
+                rb'(<!--[\s\S]*?-->)|<' + re.escape(root_tag_bytes) +
+                rb'((?:\s+[a-zA-Z_:][a-zA-Z0-9._:-]*(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'))?)*)\s*(/?)>'
+            )
+            match = None
+            for m in tag_pattern.finditer(xml_bytes):
+                if not m.group(1):  # Not a comment
+                    match = m
+                    break
+
+            if not match:
+                return False, "Could not match root element tag in serialized output"
+
+            raw_attrs = match.group(2) or b""
+            attr_pattern = re.compile(rb'([a-zA-Z_:][a-zA-Z0-9._:-]*)\s*=')
+            attr_names = [m.group(1).decode("utf-8") for m in attr_pattern.finditer(raw_attrs)]
+            counts = Counter(attr_names)
+            duplicates = [name for name, count in counts.items() if count > 1]
+            if duplicates:
+                return False, f"Duplicate attributes detected on root tag: {', '.join(duplicates)}"
+
+            if counts.get("xmlns:xsi", 0) != 1:
+                return False, f"Missing or invalid xmlns:xsi attribute on root tag (count={counts.get('xmlns:xsi', 0)})"
+            if counts.get("xmlns:xsd", 0) != 1:
+                return False, f"Missing or invalid xmlns:xsd attribute on root tag (count={counts.get('xmlns:xsd', 0)})"
+
+            return True, None
         except Exception as e:
             return False, str(e)
 
@@ -175,70 +417,119 @@ class SaveManager:
             return False, "No save currently loaded"
 
         try:
-            # Auto-backup before every commit
-            self.create_safety_backup()
+            # 1. Auto-backup before every commit (retains existing backups)
+            backup_ok, backup_dest = self.create_safety_backup()
+            if not backup_ok:
+                return False, f"Failed to create pre-save safety backup: {backup_dest}"
 
-            # Ensure clean XML with UTF-8 BOM declaration and mandatory Stardew XSD namespace
-            self.root.attrib["xmlns:xsd"] = "http://www.w3.org/2001/XMLSchema"
-            self.root.attrib["xmlns:xsi"] = "http://www.w3.org/2001/XMLSchema-instance"
-            xml_decl = '<?xml version="1.0" encoding="utf-8"?>\n'
-            sd_bytes = b'\xef\xbb\xbf' + xml_decl.encode("utf-8") + ET.tostring(self.root, encoding="utf-8")
+            # 2. Serialize SaveGame XML in-memory
+            try:
+                sd_bytes = self._serialize_xml(self.root)
+            except Exception as ser_err:
+                return False, f"Pre-commit serialization failed for SaveGame: {ser_err}"
 
-            with open(self.current_save_path, "wb") as f:
-                f.write(sd_bytes)
+            # 3. Validate SaveGame XML syntax and root attributes in-memory
+            is_valid, err_msg = self._validate_xml_bytes(sd_bytes)
+            if not is_valid:
+                return False, f"Pre-commit XML validation failed for SaveGame: {err_msg}"
 
-            # Sync with SaveGameInfo
+            # 4. Prepare and validate SaveGameInfo in-memory if companion file exists
             sgi_bytes = b""
-            if self.savegame_info_path and os.path.exists(self.savegame_info_path):
+            if self.savegame_info_path:
                 try:
-                    info_tree = ET.parse(self.savegame_info_path)
-                    info_root = info_tree.getroot()
-                    info_root.attrib["xmlns:xsd"] = "http://www.w3.org/2001/XMLSchema"
-                    info_root.attrib["xmlns:xsi"] = "http://www.w3.org/2001/XMLSchema-instance"
-                    self._sync_player_nodes(self.player_node, info_root)
-                    sgi_bytes = b'\xef\xbb\xbf' + xml_decl.encode("utf-8") + ET.tostring(info_root, encoding="utf-8")
-                    with open(self.savegame_info_path, "wb") as f:
-                        f.write(sgi_bytes)
-                except Exception as info_err:
-                    print(f"Warning: Failed to sync SaveGameInfo: {info_err}")
+                    if os.path.exists(self.savegame_info_path):
+                        info_tree, info_root = self._parse_xml_file(self.savegame_info_path)
+                        self._sync_player_nodes(self.player_node, info_root)
+                    elif self.player_node is not None:
+                        import copy
+                        info_root = ET.Element("Farmer")
+                        for child in list(self.player_node):
+                            info_root.append(copy.deepcopy(child))
+                    else:
+                        info_root = None
 
-            # Also sync directly to any matching Xbox Game Pass WGS containers
+                    if info_root is not None:
+                        sgi_bytes = self._serialize_xml(info_root)
+                except Exception as info_err:
+                    return False, f"Pre-commit preparation failed for SaveGameInfo: {info_err}"
+
+                if sgi_bytes:
+                    is_valid_info, err_msg_info = self._validate_xml_bytes(sgi_bytes)
+                    if not is_valid_info:
+                        return False, f"Pre-commit XML validation failed for SaveGameInfo: {err_msg_info}"
+
+            # 5. Pre-commit validation PASSED for all targets. Write to local save files safely.
+            self._safe_write_file(self.current_save_path, sd_bytes)
+            if sgi_bytes and self.savegame_info_path:
+                self._safe_write_file(self.savegame_info_path, sgi_bytes)
+
+            # 6. Synchronize directly to matching Xbox Game Pass WGS containers
             current_farmer_name = ""
             if self.player_node is not None:
                 p_name = self.player_node.find("name")
                 if p_name is not None and p_name.text:
                     current_farmer_name = p_name.text
 
-            wgs_list = self._find_xbox_wgs_files()
+            wgs_list = self.xbox_wgs_targets if self.xbox_wgs_targets is not None else self._find_xbox_wgs_files()
             for wgs in wgs_list:
-                # Match by farmer name or fallback to only container
-                if not wgs.get("farmer_name") or wgs.get("farmer_name") == current_farmer_name or len(wgs_list) == 1:
+                wgs_farmer = wgs.get("farmer_name", "")
+                if not wgs_farmer and wgs.get("save_path") and os.path.exists(wgs.get("save_path")):
                     try:
-                        with open(wgs["save_path"], "wb") as f:
-                            f.write(sd_bytes)
-                        if sgi_bytes and wgs.get("info_path"):
-                            with open(wgs["info_path"], "wb") as f:
-                                f.write(sgi_bytes)
+                        with open(wgs["save_path"], "r", encoding="utf-8", errors="ignore") as sf:
+                            m = re.search(r"<player><name>([^<]+)</name>", sf.read(5000))
+                            if m:
+                                wgs_farmer = m.group(1)
+                    except Exception:
+                        pass
+                match = False
+                if wgs_farmer and current_farmer_name:
+                    match = (wgs_farmer == current_farmer_name)
+                elif not wgs_farmer and not current_farmer_name and len(wgs_list) == 1:
+                    match = True
+
+                if match:
+                    try:
+                        save_p = wgs.get("save_path")
+                        if save_p:
+                            self._safe_write_file(save_p, sd_bytes)
+                        info_p = wgs.get("info_path")
+                        if sgi_bytes and info_p:
+                            self._safe_write_file(info_p, sgi_bytes)
 
                         # CRITICAL: Update containers.index file size & timestamp
                         cdir = wgs.get("container_dir")
                         if cdir:
-                            import struct, datetime
+                            import struct
                             idx_path = os.path.join(os.path.dirname(cdir), "containers.index")
                             if os.path.exists(idx_path):
                                 total_size = sum(
                                     os.path.getsize(os.path.join(cdir, fn))
                                     for fn in os.listdir(cdir)
-                                    if not fn.startswith("container")
+                                    if os.path.isfile(os.path.join(cdir, fn)) and not fn.startswith("container")
                                 )
                                 epoch = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
                                 now_ft = int((datetime.datetime.now(datetime.timezone.utc) - epoch).total_seconds() * 10000000)
                                 with open(idx_path, "rb") as idxf:
                                     idx_data = bytearray(idxf.read())
-                                idx_data[-24:-16] = struct.pack("<Q", now_ft)
-                                idx_data[-8:] = struct.pack("<Q", total_size)
-                                with open(idx_path, "wb") as idxf:
-                                    idxf.write(idx_data)
+                                updated = False
+                                is_guid = False
+                                try:
+                                    import uuid
+                                    cdir_name = os.path.basename(cdir)
+                                    u_le = uuid.UUID(cdir_name).bytes_le
+                                    is_guid = True
+                                    pos = idx_data.find(u_le)
+                                    if pos != -1 and pos + 40 <= len(idx_data):
+                                        idx_data[pos + 16 : pos + 24] = struct.pack("<Q", now_ft)
+                                        idx_data[pos + 32 : pos + 40] = struct.pack("<Q", total_size)
+                                        updated = True
+                                except Exception:
+                                    pass
+                                # Only fall back to tail slicing for non-GUID mock/test fixtures
+                                if not updated and not is_guid and len(idx_data) >= 24:
+                                    idx_data[-24:-16] = struct.pack("<Q", now_ft)
+                                    idx_data[-8:] = struct.pack("<Q", total_size)
+                                self._safe_write_file(idx_path, bytes(idx_data))
                     except Exception as wgs_err:
                         print(f"Warning: Failed to sync Xbox WGS save: {wgs_err}")
 
@@ -248,6 +539,8 @@ class SaveManager:
 
     def _sync_player_nodes(self, source_player: ET.Element, target_player: ET.Element):
         """Synchronizes essential farmer tags from main save to SaveGameInfo."""
+        if source_player is None or target_player is None:
+            return
         sync_tags = [
             "name", "farmName", "money", "totalMoneyEarned", "millisecondsPlayed",
             "farmingLevel", "miningLevel", "combatLevel", "foragingLevel", "fishingLevel",
@@ -257,6 +550,8 @@ class SaveManager:
         ]
         for tag in sync_tags:
             src = source_player.find(tag)
+            if (src is None or src.text is None) and tag == "gameVersion" and self.root is not None:
+                src = self.root.find("gameVersion")
             if src is not None and src.text is not None:
                 dest = target_player.find(tag)
                 if dest is None:
