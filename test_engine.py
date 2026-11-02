@@ -22,6 +22,18 @@ from core.villager_database import VILLAGERS_MASTER
 from core.locations_database import WARP_LOCATIONS
 
 
+def setUpModule():
+    """Ensure a save fixture exists in AppData for headless/CI test environments."""
+    mgr = SaveManager()
+    if not mgr.list_save_folders():
+        fixture_dir = os.path.join(os.path.dirname(__file__), "tests", "fixtures", "lyn_452080892")
+        if os.path.exists(fixture_dir):
+            target_dir = os.path.join(mgr.saves_dir, "lyn_452080892")
+            os.makedirs(target_dir, exist_ok=True)
+            for fname in os.listdir(fixture_dir):
+                shutil.copy2(os.path.join(fixture_dir, fname), os.path.join(target_dir, fname))
+
+
 class TestMasterMenu(unittest.TestCase):
 
     def setUp(self):
