@@ -1,6 +1,7 @@
 # 🌱 Stardew Valley MasterMenu
 
 <p align="center">
+  <a href="https://github.com/lunizura/stardew-mastermenu/actions/workflows/ci.yml"><img src="https://github.com/lunizura/stardew-mastermenu/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Stardew_Valley-1.6%2B-brightgreen?style=flat-square&logo=stardewvalley" alt="Stardew 1.6+">
   <img src="https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python" alt="Python Version">
   <img src="https://img.shields.io/badge/Platform-Windows_|_Steam_|_Xbox_Game_Pass-purple?style=flat-square" alt="Platform">
@@ -59,7 +60,7 @@ A cozy standalone desktop application and complete save control suite for **Star
 
 ## 🚀 Quick Start (Running Standalone)
 
-1. Download the latest `StardewMasterMenu.exe` from Releases.
+1. Download the latest `StardewMasterMenu.exe` from [GitHub Releases](https://github.com/lunizura/stardew-mastermenu/releases).
 2. Double-click to launch.
 3. The app automatically detects your saves in `%AppData%\StardewValley\Saves`.
 4. Select your save from the top dropdown, tweak your settings, and click **Save Changes**.
