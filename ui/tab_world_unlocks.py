@@ -4,7 +4,7 @@ Macro unlocks for Community Center, Ginger Island, Special Wallet Keys, and Muse
 """
 
 import customtkinter as ctk
-from typing import Dict, Any
+from typing import Dict
 from .components import CardFrame, SectionHeader, ActionCard
 from .theme import FONTS
 from core.save_manager import SaveManager

@@ -59,7 +59,7 @@ class TabTeleport(ctk.CTkScrollableFrame):
                 height=28,
                 fg_color=("#487541", "#5E9354"),
                 hover_color=("#395E33", "#4D7C45"),
-                command=lambda l=loc: self._teleport(l)
+                command=lambda target=loc: self._teleport(target)
             )
             btn_warp.grid(row=0, column=1, rowspan=2, padx=14, pady=8, sticky="e")
 

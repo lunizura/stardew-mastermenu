@@ -5,7 +5,7 @@ Complete control over seasons, days, years, in-game time of day, and weather for
 
 import customtkinter as ctk
 from typing import Dict, Any
-from .components import CardFrame, SectionHeader, StatSlider, ActionCard
+from .components import CardFrame, SectionHeader, StatSlider
 from .theme import FONTS
 from core.save_manager import SaveManager
 

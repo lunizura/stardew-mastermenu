@@ -16,7 +16,6 @@ def create_pixel_icon(size: int = 64) -> Image.Image:
     cx, cy = 31.5, 31.5
 
     # Color Palette: Royal Twilight & Antique Gold
-    C_TRANSPARENT = (0, 0, 0, 0)
     
     # Gold Medallion Colors
     GOLD_OUTLINE = (42, 26, 10, 255)
@@ -28,7 +27,6 @@ def create_pixel_icon(size: int = 64) -> Image.Image:
     
     # Inner Twilight Medallion Face
     TWILIGHT_EDGE = (24, 18, 38, 255)
-    TWILIGHT_MID = (34, 25, 54, 255)
     TWILIGHT_CORE = (48, 34, 76, 255)
 
     # 1. DRAW CIRCULAR MEDALLION

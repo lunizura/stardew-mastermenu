@@ -4,8 +4,8 @@ CustomTkinter widgets implementing clean cards, sliders, inputs, and feedback no
 """
 
 import customtkinter as ctk
-from typing import Callable, Optional, Any
-from .theme import THEME_COLORS, FONTS
+from typing import Callable, Optional
+from .theme import FONTS
 
 
 class CardFrame(ctk.CTkFrame):

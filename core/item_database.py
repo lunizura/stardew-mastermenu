@@ -4,7 +4,7 @@ Comprehensive database of items, tools, weapons, books, and 1.6 additions
 with qualified item IDs and category tags for the Item Spawner.
 """
 
-from typing import List, Dict, Optional
+from typing import List, Dict
 
 # Structured item record: (Name, QualifiedID, Category, Description)
 ITEMS_MASTER: List[Dict[str, str]] = [

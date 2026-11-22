@@ -4,11 +4,11 @@ Instant searchable item injection into player inventory with quality and stack c
 """
 
 import customtkinter as ctk
-from typing import Dict, Any, List
+from typing import Dict
 from .components import CardFrame, SectionHeader
 from .theme import FONTS
 from core.save_manager import SaveManager
-from core.item_database import ITEMS_MASTER, CATEGORIES, search_items
+from core.item_database import CATEGORIES, search_items
 
 
 class TabSpawner(ctk.CTkFrame):

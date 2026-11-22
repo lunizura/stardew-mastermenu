@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
 from core.save_manager import SaveManager
-from core.item_database import ITEMS_MASTER, search_items
+from core.item_database import search_items
 from core.villager_database import VILLAGERS_MASTER
 from core.locations_database import WARP_LOCATIONS
 
@@ -64,7 +64,7 @@ class TestMasterMenu(unittest.TestCase):
 
     def test_warp_locations(self):
         """Test warp destinations."""
-        loc_names = [l["name"] for l in WARP_LOCATIONS]
+        loc_names = [loc["name"] for loc in WARP_LOCATIONS]
         self.assertIn("Farm (Porch)", loc_names)
         self.assertIn("The Beach (Docks)", loc_names)
         self.assertIn("Skull Cavern Entrance", loc_names)
@@ -667,7 +667,6 @@ class TestSaveSerializationAndSafety(unittest.TestCase):
 
         guid_existing = "44444444-4444-4444-4444-444444444444"
         guid_unindexed = "77777777-7777-7777-7777-777777777777"
-        dir_existing_name = uuid.UUID(guid_existing).hex.upper()
         dir_unindexed_name = uuid.UUID(guid_unindexed).hex.upper()
 
         dir_unindexed = os.path.join(wgs_base, dir_unindexed_name)

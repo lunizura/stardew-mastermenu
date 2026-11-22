@@ -4,7 +4,7 @@ Granular control over heart levels, dating statuses, and valley-wide max friends
 """
 
 import customtkinter as ctk
-from typing import Dict, Any, List
+from typing import Dict, Any
 from .components import CardFrame, SectionHeader, StatSlider, ActionCard
 from .theme import FONTS
 from core.save_manager import SaveManager

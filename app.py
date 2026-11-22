@@ -5,14 +5,11 @@ The complete, all-in-one editor and control suite for Stardew Valley 1.6+.
 
 import os
 import sys
-import threading
 import tkinter.filedialog as fd
 import customtkinter as ctk
-from typing import Optional, Dict, Any
 
 from core.save_manager import SaveManager
-from ui.theme import THEME_COLORS, FONTS
-from ui.components import CardFrame
+from ui.theme import FONTS
 from ui.tab_player import TabPlayer
 from ui.tab_time_weather import TabTimeWeather
 from ui.tab_farm_animals import TabFarmAnimals

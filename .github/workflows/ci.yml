@@ -8,6 +8,15 @@ on:
   workflow_dispatch:
 
 jobs:
+  lint:
+    name: Lint (Ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/ruff-action@v4.1.0
+        with:
+          args: "check --select E4,E7,E9,F"
+
   test:
     name: Run Engine Test Suite
     runs-on: windows-latest
