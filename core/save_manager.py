@@ -124,6 +124,13 @@ class SaveManager:
         Parses an XML file from disk. If the file contains duplicate attributes
         (e.g., from prior corruption), sanitizes opening tags while preserving comments and recovers the ElementTree.
         """
+        # Reject DOCTYPE (entity-expansion) and cap size before parsing:
+        # real Stardew saves have no DOCTYPE and are a few MB (audit B-L8).
+        if os.path.getsize(file_path) > 64 * 1024 * 1024:
+            raise ValueError(f"Save file exceeds 64 MiB cap: {file_path}")
+        with open(file_path, "rb") as _f:
+            if b"<!DOCTYPE" in _f.read(65536):
+                raise ValueError("Save XML contains a DOCTYPE declaration; refusing to parse")
         try:
             tree = ET.parse(file_path)
             return tree, tree.getroot()

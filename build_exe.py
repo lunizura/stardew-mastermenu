@@ -48,7 +48,7 @@ def build():
     print(f"\nSuccessfully compiled standalone .exe: {built_exe} ({size_mb:.2f} MB)")
 
     # Copy to Desktop
-    user_profile = os.environ.get("USERPROFILE", "C:\\Users\\asus")
+    user_profile = os.environ.get("USERPROFILE", os.path.expanduser("~"))
     desktop_dir = os.path.join(user_profile, "Desktop")
     if os.path.exists(desktop_dir):
         desktop_dest = os.path.join(desktop_dir, "StardewMasterMenu.exe")

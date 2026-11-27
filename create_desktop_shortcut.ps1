@@ -1,6 +1,6 @@
 $WshShell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('Desktop')
-$proj = 'C:\Users\asus\.gemini\antigravity\scratch\StardewValley-MasterMenu'
+$proj = $PSScriptRoot
 $targetExe = Join-Path $proj 'dist\StardewMasterMenu.exe'
 $iconPath = Join-Path $proj 'assets\app_icon.ico'
 
