@@ -10,6 +10,10 @@
 
 A cozy standalone desktop application and complete save control suite for **Stardew Valley 1.6+**. Featuring a clean pastoral UI (Valley Sage Green & warm parchment aesthetic), automatic safety backups, dual-file synchronization (`SaveGame` + `SaveGameInfo`), and native support for both **Steam / GOG** and **Xbox PC Game Pass (WGS Connected Storage)**.
 
+<p align="center">
+  <img src="assets/showcase.png" alt="Stardew Valley MasterMenu desktop application UI" width="95%" />
+</p>
+
 ---
 
 ## ✨ Features Overview
